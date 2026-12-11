@@ -1,8 +1,13 @@
 (function () {
   'use strict';
 
-  // hoai_ngoc.html (<body data-side="gai">) ghi đè phần chung bằng brideSide; các trang khác dùng nguyên phần chung.
-  const cfg = document.body.dataset.side === 'gai' ? { ...window.WEDDING, ...window.WEDDING.brideSide } : window.WEDDING;
+  // hoai_ngoc.html (<body data-side="gai">) ghi đè phần chung bằng brideSide; hoai_ngoc_10h.html
+  // (data-side="gai-10h") ghi đè thêm brideSide10h; các trang khác dùng nguyên phần chung.
+  const W = window.WEDDING;
+  const side = document.body.dataset.side;
+  const cfg = side === 'gai' ? { ...W, ...W.brideSide }
+    : side === 'gai-10h' ? { ...W, ...W.brideSide, ...W.brideSide10h }
+    : W;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (sel, root = document) => root.querySelector(sel);
   const pad = n => String(n).padStart(2, '0');
