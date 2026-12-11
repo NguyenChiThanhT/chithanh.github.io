@@ -9,9 +9,10 @@ Trang tĩnh thuần HTML/CSS/JS, không cần build, chạy được trên GitHu
 |---|---|---|
 | `chi_thanh.html` | Nhà trai | Tên chú rể đứng trước, Lễ Thành Hôn tại tư gia nhà trai |
 | `hoai_ngoc.html` | Nhà gái | Tên cô dâu đứng trước, Lễ Vu Quy tại tư gia nhà gái |
+| `hoai_ngoc_10h.html` | Nhà gái, khách mời lúc 10h | Như `hoai_ngoc.html`, giờ lễ 10:00 và lịch trình lùi sớm 1 tiếng |
 
-Hai trang dùng chung ảnh, nhạc, lịch trình trong `assets/config.js`. Ngày giờ, sự kiện và địa điểm riêng của nhà gái
-nằm ở mục `brideSide` cuối file đó.
+Các trang dùng chung ảnh, nhạc, lịch trình trong `assets/config.js`. Ngày giờ, sự kiện và địa điểm riêng của nhà gái
+nằm ở mục `brideSide` cuối file đó; giờ và lịch trình riêng của thiệp 10h nằm ở mục `brideSide10h` ngay sau.
 
 ## Xem thử trên máy
 
