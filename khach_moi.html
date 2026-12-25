@@ -4,144 +4,234 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Tìm kiếm</title>
+<title>Danh sách khách mời</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f3f4f6; color: #111827; }
   header { position: sticky; top: 0; background: #fff; padding: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
-  input[type=search], select { width: 100%; font-size: 16px; padding: 12px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; }
-  select { margin-top: 8px; }
-  #status { font-size: 13px; color: #6b7280; margin-top: 8px; }
+  input[type=search], select { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; }
+  .filters { display: flex; gap: 8px; margin-top: 8px; }
+  #status { font-size: 13px; color: #4b5563; margin: 8px 0; }
   main { padding: 12px; max-width: 700px; margin: 0 auto; }
   .card { background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  .row { display: flex; gap: 8px; padding: 4px 0; font-size: 15px; }
-  .key { flex: 0 0 35%; color: #6b7280; overflow-wrap: anywhere; }
-  .val { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .sheet { font-size: 12px; color: #2563eb; margin-bottom: 4px; }
-  mark { background: #fde68a; }
+  .card.invited { background: #ecfdf5; }
+  .card.absent { background: #fee2e2; }
+  .card { display: flex; align-items: center; gap: 10px; }
+  .stt { flex: 0 0 32px; color: #6b7280; font-size: 14px; }
+  .name { flex: 1; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .invite { display: flex; align-items: center; gap: 6px; padding: 6px 0; font-size: 14px; white-space: nowrap; }
+  .invite input { width: 24px; height: 24px; }
   button { width: 100%; padding: 12px; font-size: 16px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; }
+  button:disabled { opacity: .5; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <header>
-  <input type="search" id="q" placeholder="Nhập từ khóa (có dấu hoặc không dấu)..." autocomplete="off" disabled>
-  <select id="sheet" hidden></select>
+  <input type="search" id="q" placeholder="Tìm tên (có dấu hoặc không dấu)..." autocomplete="off">
+  <div class="filters">
+    <select id="sheet"><option value="">Tất cả nhóm</option></select>
+    <select id="state">
+      <option value="">Tất cả</option>
+      <option value="todo">Chưa mời</option>
+      <option value="invited">Đã mời</option>
+      <option value="absent">Không đi</option>
+    </select>
+  </div>
   <div id="status">Đang tải dữ liệu...</div>
+  <button id="export" disabled>Tải file Excel đã cập nhật</button>
 </header>
 <main>
-  <input type="file" id="file" accept=".xlsx,.xls" hidden>
+  <input type="file" id="file" accept=".xlsx" hidden>
   <div id="list"></div>
-  <button id="more" hidden>Xem thêm</button>
 </main>
 
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
-// File Excel phải nằm cùng thư mục với index.html
+// File Excel phải nằm cùng thư mục với file HTML này
 const DATA_FILE = "cuoi_v5 (1).xlsx";
-const PAGE = 50;
+const STORE = "khach_moi_edits";
+const NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const ON = "☑", OFF = "☐";
 
 const $ = id => document.getElementById(id);
-let records = [], matches = [], shown = 0;
+let source, guests = [];
+// Thay đổi trên máy này: { "sheet!dòng": { name, F: [giá trị gốc, giá trị mới], ... } }
+let edits = JSON.parse(localStorage.getItem(STORE) || "{}");
 
-// Bỏ dấu tiếng Việt, giữ nguyên số ký tự để tô sáng đúng vị trí
-const fold = s => Array.from(s.normalize("NFC"), c =>
-  c.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase()[0] || c
-).join("");
+const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
+const tags = (node, name) => Array.from(node.getElementsByTagNameNS(NS, name));
+const xml = async (zip, path) => new DOMParser().parseFromString(await zip.file(path).async("string"), "application/xml");
+const column = cell => cell.getAttribute("r").replace(/\d+/g, "");
 
-function parse(buffer) {
-  const wb = XLSX.read(buffer, { type: "array" });
-  records = [];
-  const names = [];
-  for (const name of wb.SheetNames) {
-    const ws = wb.Sheets[name];
-    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "", blankrows: true });
-    if (!rows.length) continue;
-    // Dòng tiêu đề: dòng có nhiều ô dữ liệu nhất trong 15 dòng đầu
-    const filled = r => r.filter(v => String(v).trim()).length;
-    let head = 0;
-    for (let i = 1; i < Math.min(rows.length, 15); i++)
-      if (filled(rows[i]) > filled(rows[head])) head = i;
-    const headers = rows[head].map((h, i) => String(h).trim() || "Cột " + (i + 1));
-    let count = 0;
-    for (const row of rows.slice(head + 1)) {
-      const fields = row
-        .map((v, i) => [headers[i] || "Cột " + (i + 1), String(v).trim().normalize("NFC")])
-        .filter(f => f[1]);
-      if (!fields.length) continue;
-      records.push({ sheet: name, fields, text: fold(fields.map(f => f[1]).join(" | ")) });
-      count++;
+async function sheetList(zip) {
+  const rels = await xml(zip, "xl/_rels/workbook.xml.rels");
+  const targets = {};
+  for (const r of rels.getElementsByTagName("Relationship"))
+    targets[r.getAttribute("Id")] = "xl/" + r.getAttribute("Target").replace(/^\/?(xl\/)?/, "");
+  return tags(await xml(zip, "xl/workbook.xml"), "sheet")
+    .map(s => ({ name: s.getAttribute("name"), path: targets[s.getAttributeNS(REL_NS, "id")] }));
+}
+
+async function load(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const shared = zip.file("xl/sharedStrings.xml")
+    ? tags(await xml(zip, "xl/sharedStrings.xml"), "si").map(si => tags(si, "t").map(t => t.textContent).join(""))
+    : [];
+  const value = c => {
+    if (c.getAttribute("t") === "inlineStr") return tags(c, "t").map(t => t.textContent).join("");
+    const v = tags(c, "v")[0];
+    if (!v) return "";
+    return c.getAttribute("t") === "s" ? shared[v.textContent] : v.textContent;
+  };
+  source = buffer;
+  guests = [];
+  for (const sheet of await sheetList(zip)) {
+    let inTable = false, found = false;
+    for (const row of tags(await xml(zip, sheet.path), "row")) {
+      const cells = {};
+      for (const c of tags(row, "c")) cells[column(c)] = value(c).trim();
+      // Bảng khách mời bắt đầu sau dòng tiêu đề có cột "Đã Mời"
+      if (cells.F === "Đã Mời") { inTable = true; continue; }
+      if (!inTable || !cells.B || !(Number(cells.A) > 0)) continue;
+      const r = row.getAttribute("r");
+      const g = {
+        key: sheet.name + "!" + r, sheet: sheet.name, path: sheet.path, row: r,
+        stt: cells.A, name: cells.B.normalize("NFC"),
+        base: { F: cells.F === ON ? ON : OFF, G: cells.G || "", H: cells.H === ON ? ON : OFF }
+      };
+      g.now = { ...g.base };
+      const saved = edits[g.key];
+      // Chỉ áp dụng thay đổi đã lưu nếu ô trong file Excel chưa bị sửa
+      if (saved && saved.name === g.name)
+        for (const col of ["F", "G", "H"])
+          if (saved[col] && saved[col][0] === g.base[col]) g.now[col] = saved[col][1];
+      guests.push(g);
+      found = true;
     }
-    if (count) names.push(name);
+    if (found) $("sheet").add(new Option(sheet.name, sheet.name));
   }
-  const sel = $("sheet");
-  sel.replaceChildren(new Option("Tất cả các sheet", ""), ...names.map(n => new Option(n, n)));
-  sel.hidden = names.length < 2;
-  $("q").disabled = false;
   $("file").hidden = true;
-  search();
-}
-
-function highlight(el, value, words) {
-  const folded = fold(value);
-  const hit = new Array(value.length).fill(false);
-  // Chỉ tô sáng khi vị trí ký tự khớp 1-1 (không có emoji...)
-  if (folded.length === value.length)
-    for (const w of words)
-      for (let i = folded.indexOf(w); i >= 0; i = folded.indexOf(w, i + 1))
-        hit.fill(true, i, i + w.length);
-  for (let i = 0, j; i < value.length; i = j) {
-    for (j = i + 1; j < value.length && hit[j] === hit[i]; j++);
-    const part = value.slice(i, j);
-    if (hit[i]) el.appendChild(document.createElement("mark")).textContent = part;
-    else el.append(part);
-  }
-}
-
-const words = () => fold($("q").value).split(/\s+/).filter(Boolean);
-
-function div(cls, parent, text) {
-  const el = parent.appendChild(document.createElement("div"));
-  el.className = cls;
-  if (text) el.textContent = text;
-  return el;
-}
-
-function render() {
-  const w = words();
-  for (const r of matches.slice(shown, shown + PAGE)) {
-    const card = div("card", $("list"));
-    if (!$("sheet").hidden) div("sheet", card, r.sheet);
-    for (const [key, value] of r.fields) {
-      const row = div("row", card);
-      div("key", row, key);
-      highlight(div("val", row), value, w);
-    }
-  }
-  shown = Math.min(shown + PAGE, matches.length);
-  $("more").hidden = shown >= matches.length;
-}
-
-function search() {
-  const w = words(), sheet = $("sheet").value;
-  matches = records.filter(r => (!sheet || r.sheet === sheet) && w.every(x => r.text.includes(x)));
-  shown = 0;
-  $("list").replaceChildren();
-  $("status").textContent = matches.length ? matches.length + " kết quả" : "Không tìm thấy kết quả";
+  $("export").disabled = false;
   render();
 }
 
-let timer;
-$("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 150); });
-$("sheet").addEventListener("change", search);
-$("more").addEventListener("click", render);
-$("file").addEventListener("change", async e => {
-  if (e.target.files[0]) parse(await e.target.files[0].arrayBuffer());
-});
+function change(g, col, val) {
+  g.now[col] = val;
+  const saved = edits[g.key]?.name === g.name ? edits[g.key] : { name: g.name };
+  if (val === g.base[col]) delete saved[col];
+  else saved[col] = [g.base[col], val];
+  if (Object.keys(saved).length > 1) edits[g.key] = saved;
+  else delete edits[g.key];
+  try { localStorage.setItem(STORE, JSON.stringify(edits)); }
+  catch { alert("Trình duyệt không cho lưu. Hãy tải file Excel trước khi đóng trang."); }
+  summary();
+}
 
-fetch(encodeURIComponent(DATA_FILE))
+const money = v => v === "" || isNaN(v) ? v : Number(v).toLocaleString("vi-VN");
+
+function el(tag, parent, cls, text) {
+  const node = parent.appendChild(document.createElement(tag));
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function card(g) {
+  const box = el("div", $("list"));
+  const paint = () => box.className = "card" + (g.now.H === ON ? " absent" : g.now.F === ON ? " invited" : "");
+  paint();
+  el("div", box, "stt", g.stt);
+  el("div", box, "name", g.name);
+  const wrap = el("label", box, "invite");
+  const input = el("input", wrap);
+  input.type = "checkbox";
+  input.checked = g.now.F === ON;
+  input.onchange = () => { change(g, "F", input.checked ? ON : OFF); paint(); };
+  wrap.append("Đã mời");
+}
+
+function summary() {
+  const total = guests.reduce((sum, g) => sum + (Number(g.now.G) || 0), 0);
+  const count = col => guests.filter(g => g.now[col] === ON).length;
+  $("status").textContent =
+    `${$("list").childElementCount}/${guests.length} khách · Đã mời ${count("F")} · Không đi ${count("H")} · Tổng tiền ${money(total)}` +
+    ` · ${Object.keys(edits).length} dòng đã sửa trên máy này`;
+}
+
+function render() {
+  const words = fold($("q").value).split(/\s+/).filter(Boolean);
+  const sheet = $("sheet").value, state = $("state").value;
+  $("list").replaceChildren();
+  for (const g of guests) {
+    if (sheet && g.sheet !== sheet) continue;
+    if (state === "invited" && g.now.F !== ON) continue;
+    if (state === "todo" && (g.now.F === ON || g.now.H === ON)) continue;
+    if (state === "absent" && g.now.H !== ON) continue;
+    if (words.every(w => fold(g.name).includes(w))) card(g);
+  }
+  summary();
+}
+
+function setCell(doc, row, col, val) {
+  const ref = col + row.getAttribute("r");
+  let cell = tags(row, "c").find(c => c.getAttribute("r") === ref);
+  if (!cell) {
+    cell = doc.createElementNS(NS, "c");
+    cell.setAttribute("r", ref);
+    const next = tags(row, "c").find(c => column(c).length > 1 || column(c) > col);
+    row.insertBefore(cell, next || null);
+  }
+  cell.replaceChildren();
+  cell.removeAttribute("t");
+  if (val === "") return;
+  if (col === "G" && !isNaN(val)) {
+    cell.appendChild(doc.createElementNS(NS, "v")).textContent = val;
+  } else {
+    cell.setAttribute("t", "inlineStr");
+    cell.appendChild(doc.createElementNS(NS, "is")).appendChild(doc.createElementNS(NS, "t")).textContent = val;
+  }
+}
+
+async function buildXlsx() {
+  const zip = await JSZip.loadAsync(source);
+  const changed = guests.filter(g => ["F", "G", "H"].some(c => g.now[c] !== g.base[c]));
+  for (const path of new Set(changed.map(g => g.path))) {
+    const doc = await xml(zip, path);
+    const rows = new Map(tags(doc, "row").map(r => [r.getAttribute("r"), r]));
+    for (const g of changed.filter(g => g.path === path))
+      for (const col of ["F", "G", "H"])
+        if (g.now[col] !== g.base[col]) setCell(doc, rows.get(g.row), col, g.now[col]);
+    zip.file(path, new XMLSerializer().serializeToString(doc));
+  }
+  // Buộc Excel tính lại công thức tổng khi mở file
+  const book = await zip.file("xl/workbook.xml").async("string");
+  zip.file("xl/workbook.xml", book.replace(/<calcPr\b(?![^>]*fullCalcOnLoad)/, '<calcPr fullCalcOnLoad="1"'));
+  return zip.generateAsync({
+    type: "blob", compression: "DEFLATE",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  });
+}
+
+$("export").onclick = async () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await buildXlsx());
+  link.download = DATA_FILE;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+};
+
+let timer;
+$("q").oninput = () => { clearTimeout(timer); timer = setTimeout(render, 150); };
+$("sheet").onchange = $("state").onchange = render;
+$("file").onchange = async e => {
+  if (e.target.files[0]) load(await e.target.files[0].arrayBuffer());
+};
+
+fetch(encodeURIComponent(DATA_FILE), { cache: "no-cache" })
   .then(res => { if (!res.ok) throw new Error(res.status); return res.arrayBuffer(); })
-  .then(parse)
+  .then(load)
   .catch(() => {
     $("status").textContent = "Không tải được dữ liệu. Hãy chọn file Excel:";
     $("file").hidden = false;
