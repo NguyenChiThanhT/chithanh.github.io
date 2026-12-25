@@ -94,4 +94,18 @@ window.WEDDING = {
       { time: '12:00', label: 'Chụp ảnh lưu niệm', icon: 'camera' },
     ],
   },
+
+  // Thiệp nhà gái mời lúc 9h (hoai_ngoc_9h.html): như thiệp nhà gái ở trên, chỉ thay giờ và lịch trình.
+  brideSide9h: {
+    time: '09:00',
+    events: [
+      { title: 'Lễ Vu Quy', date: '2027-01-10', time: '09:00', place: 'Tại tư gia nhà gái' },
+    ],
+    timeline: [
+      { time: '08:30', label: 'Đón khách' },
+      { time: '09:00', label: 'Làm lễ', icon: 'cake' },
+      { time: '09:30', label: 'Khai tiệc', icon: 'cook' },
+      { time: '11:00', label: 'Chụp ảnh lưu niệm', icon: 'camera' },
+    ],
+  },
 };

@@ -10,9 +10,11 @@ Trang tĩnh thuần HTML/CSS/JS, không cần build, chạy được trên GitHu
 | `chi_thanh.html` | Nhà trai | Tên chú rể đứng trước, Lễ Thành Hôn tại tư gia nhà trai |
 | `hoai_ngoc.html` | Nhà gái | Tên cô dâu đứng trước, Lễ Vu Quy tại tư gia nhà gái |
 | `hoai_ngoc_10h.html` | Nhà gái, khách mời lúc 10h | Như `hoai_ngoc.html`, giờ lễ 10:00 và lịch trình lùi sớm 1 tiếng |
+| `hoai_ngoc_9h.html` | Nhà gái, khách mời lúc 9h | Như `hoai_ngoc.html`, giờ lễ 09:00 và lịch trình lùi sớm 2 tiếng |
 
 Các trang dùng chung ảnh, nhạc, lịch trình trong `assets/config.js`. Ngày giờ, sự kiện và địa điểm riêng của nhà gái
-nằm ở mục `brideSide` cuối file đó; giờ và lịch trình riêng của thiệp 10h nằm ở mục `brideSide10h` ngay sau.
+nằm ở mục `brideSide` cuối file đó; giờ và lịch trình riêng của thiệp 10h, 9h nằm ở mục `brideSide10h`, `brideSide9h`
+ngay sau.
 
 ## Xem thử trên máy
 
@@ -54,5 +56,10 @@ Ngày âm lịch được tính tự động từ ngày dương.
    `https://<tên-github>.github.io/thiep-cuoi/hoai_ngoc.html`.
 
 Sửa gì sau này thì upload đè file đó trong repo, GitHub tự cập nhật sau vài phút.
+
+Sửa file trong `assets/` (`config.js`, `app.js`, `style.css`, `lunar.js`) thì đổi luôn số sau `?v=` ở 4 dòng
+`assets/…?v=…` trong **cả 4 trang** `chi_thanh.html`, `hoai_ngoc.html`, `hoai_ngoc_10h.html`, `hoai_ngoc_9h.html`
+(ví dụ `?v=20261225` → `?v=20261230`), rồi upload cả file `assets/` lẫn 4 trang đó. Không đổi số thì trình duyệt, Zalo, Messenger có thể
+vẫn dùng bản cũ đã lưu.
 
 Lưu ý: repo Public thì ai có link cũng xem được ảnh và thông tin trong thiệp.
