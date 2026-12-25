@@ -23,6 +23,10 @@
   .invite input { width: 24px; height: 24px; }
   button { width: 100%; padding: 12px; font-size: 16px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; }
   button:disabled { opacity: .5; }
+  dialog { width: min(320px, 90vw); border: 0; border-radius: 14px; padding: 20px; text-align: center; }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog form { display: flex; gap: 10px; }
+  dialog button[value=no] { background: #e5e7eb; color: #111827; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -45,6 +49,13 @@
   <input type="file" id="file" accept=".xlsx" hidden>
   <div id="list"></div>
 </main>
+<dialog id="confirm">
+  <p id="question"></p>
+  <form method="dialog">
+    <button value="no">Không</button>
+    <button value="yes">Có</button>
+  </form>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
@@ -138,6 +149,14 @@ function el(tag, parent, cls, text) {
   return node;
 }
 
+function ask(text) {
+  const box = $("confirm");
+  $("question").textContent = text;
+  box.returnValue = "";
+  box.showModal();
+  return new Promise(done => box.addEventListener("close", () => done(box.returnValue === "yes"), { once: true }));
+}
+
 function card(g) {
   const box = el("div", $("list"));
   const paint = () => box.className = "card" + (g.now.H === ON ? " absent" : g.now.F === ON ? " invited" : "");
@@ -148,7 +167,14 @@ function card(g) {
   const input = el("input", wrap);
   input.type = "checkbox";
   input.checked = g.now.F === ON;
-  input.onchange = () => { change(g, "F", input.checked ? ON : OFF); paint(); };
+  input.onchange = async () => {
+    if (!await ask(input.checked ? `Xác nhận đã mời "${g.name}"?` : `Bỏ tích đã mời "${g.name}"?`)) {
+      input.checked = !input.checked;
+      return;
+    }
+    change(g, "F", input.checked ? ON : OFF);
+    paint();
+  };
   wrap.append("Đã mời");
 }
 
@@ -228,6 +254,24 @@ $("sheet").onchange = $("state").onchange = render;
 $("file").onchange = async e => {
   if (e.target.files[0]) load(await e.target.files[0].arrayBuffer());
 };
+
+// Tự tải lại trang khi trên server có bản HTML mới hơn bản đang hiển thị
+async function checkUpdate() {
+  if (!location.protocol.startsWith("http")) return;
+  try {
+    const res = await fetch(location.href, { cache: "reload" });
+    const latest = res.headers.get("Last-Modified");
+    if (!res.ok || !latest) return;
+    // Mỗi phiên bản chỉ tải lại một lần để tránh lặp vô hạn
+    if (Date.parse(latest) - Date.parse(document.lastModified) > 2000 && sessionStorage.getItem("reloaded") !== latest) {
+      sessionStorage.setItem("reloaded", latest);
+      location.reload();
+    }
+  } catch { /* mất mạng: dùng bản đang có */ }
+}
+checkUpdate();
+// Điện thoại thường giữ tab cũ, nên kiểm tra lại khi quay lại trang
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
 
 fetch(encodeURIComponent(DATA_FILE), { cache: "no-cache" })
   .then(res => { if (!res.ok) throw new Error(res.status); return res.arrayBuffer(); })
